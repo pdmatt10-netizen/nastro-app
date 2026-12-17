@@ -47,9 +47,11 @@ const empty=t=>$('list').insertAdjacentHTML('beforeend','<p>'+t+'</p>');
 const delPl=id=>{if(confirm('Eliminare la playlist? I brani restano.')){pls=pls.filter(p=>p.id!==id);view='';savePls();render()}};
 function render(){
  if(!pls.some(p=>p.id===view))view='';
- $('head').textContent={audio:'Audio',video:'Video',playlist:'Playlist',foto:'Foto'}[section];
+ $('head').textContent={audio:'Audio',video:'Video',playlist:'Playlist',foto:'Foto',stats:'Statistiche'}[section];
+ $('mix').hidden=!(section==='audio'||(section==='playlist'&&view&&plMode==='audio'));
  $('list').innerHTML='';thumbs.forEach(URL.revokeObjectURL);thumbs=[];
  if(section==='foto')return photos();
+ if(section==='stats')return stats();
  if(section==='playlist'&&!view){
   for(const p of pls){const all=p.ids.map(id=>items.find(i=>i.id===id)).filter(i=>i&&(i.audio||i.video));
    $('list').append(row(all[0]?.cover,`${p.name} · ${all.length}`,()=>{view=p.id;render()},()=>sheet([['Elimina playlist',()=>delPl(p.id)]])))}
@@ -137,18 +139,7 @@ function cover(file){return new Promise(ok=>{
 })}
 $('add').onclick=()=>$('file').click();
 $('pics').onchange=async e=>{const l=[...e.target.files];e.target.value='';for(const f of l)await addPhoto(f)};
-$('link').onclick=async()=>{
- const t=prompt('Incolla il link diretto a un file video, audio o foto')?.trim();if(!t)return;
- let u;try{u=new URL(t)}catch{return alert('Il link non è valido.')}
- if(/(^|\.)(youtube\.com|youtu\.be)$/.test(u.hostname))return alert('Da YouTube non si può scaricare.');
- $('link').disabled=true;$('link').textContent='Scarico…';
- try{
-  const r=await fetch(u),b=await r.blob();
-  if(!r.ok||!/^(video|audio|image)\//.test(b.type))alert('Questo link porta a una pagina, non a un file. Serve il link diretto (per esempio che finisce con .mp4 o .mp3).');
-  else ask(new File([b],decodeURIComponent(u.pathname.split('/').pop()||'file'),{type:b.type}));
- }catch{alert('Il sito non permette di scaricare il file da un’altra app. Scaricalo dal browser e poi usa “Carica contenuti”.')}
- $('link').disabled=false;$('link').textContent='Inserisci link';
-};
+
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)ask(f)};
 $('imp').onclose=async()=>{const c=$('imp').returnValue;if(!c)return;
  const title=$('title').value.trim()||'Senza titolo',file=pending;busy('Carico…');
@@ -159,12 +150,21 @@ $('imp').onclose=async()=>{const c=$('imp').returnValue;if(!c)return;
  if(!i.snd)alert('Non sono riuscito a estrarre l’audio: questo file potrebbe fermarsi quando esci dall’app.');
  items.push(i);section=c==='both'?section:c;tabs()};
 function tabs(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===section));render()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{section=b.dataset.s;view='';reorder=false;tabs()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{section=b.dataset.s;view='';statCat='';reorder=false;tabs()});
 
 let tracks=[],qkey='',shown='';
 function play(i,s){
  playSec=s;
- const l=i.snd?list(s).filter(x=>x.snd):[i], key=l.map(x=>x.id).join();
+ let l=i.snd?list(s).filter(x=>x.snd):[i];
+ if(shuffle&&s==='audio'&&i.snd){
+  if(mix.length!==l.length||l.some(x=>!mix.includes(x.id))){
+   const r=l.filter(x=>x!==i).map(x=>x.id);
+   for(let k=r.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[r[k],r[j]]=[r[j],r[k]]}
+   mix=[i.id,...r];
+  }
+  l=mix.map(id=>l.find(x=>x.id===id));
+ }
+ const key=l.map(x=>x.id).join();
  if(key!==qkey){
   qkey=key;let at=0;
   tracks=l.map(x=>{const dur=x.snd?(x.snd.size-44)/128000:0,t={item:x,start:at,dur};at+=dur;return t});
@@ -184,6 +184,12 @@ function play(i,s){
  aud.play().catch(()=>{});
  $('player').hidden=false;shown='';show(i);
 }
+let shuffle=false,mix=[];
+$('mix').onclick=()=>{
+ shuffle=!shuffle;mix=[];$('mix').classList.toggle('on',shuffle);$('mix').setAttribute('aria-pressed',shuffle);
+ if(cur&&playSec==='audio'&&!aud.paused){const p=now().pos;qkey='';play(cur,'audio');$('player').hidden=true;aud.currentTime=tracks.find(t=>t.item===cur).start+p}
+ else qkey='';
+};
 function show(i){
  cur=i;if(shown===i.id+playSec)return;shown=i.id+playSec;
  const old=vurl;vurl=playSec==='video'?URL.createObjectURL(i.file):null;
@@ -201,7 +207,7 @@ function now(){
 const seekTo=p=>{const{t,dur}=now();if(t&&dur)aud.currentTime=t.start+Math.max(0,Math.min(dur-.2,p))};
 function meta(){if(!('mediaSession' in navigator)||!cur)return;
  navigator.mediaSession.metadata=new MediaMetadata({title:cur.title,artist:'Nastro · '+label(playSec),artwork:[{src:cur.cover||'icon-512.png',sizes:'512x512'}]});}
-function step(n){const l=list(playSec);if(!l.length)return;const k=l.findIndex(i=>i.id===cur?.id);play(l[(k+n+l.length)%l.length],playSec)}
+function step(n){const l=tracks.length>1?tracks.map(t=>t.item):list(playSec);if(!l.length)return;const k=l.findIndex(i=>i.id===cur?.id);play(l[(k+n+l.length)%l.length],playSec)}
 function sync(){
  if(playSec!=='video'||document.hidden||!vurl)return;
  const p=now().pos;if(Math.abs(vid.currentTime-p)>.3)vid.currentTime=p;
@@ -215,6 +221,7 @@ const state=s=>{if('mediaSession' in navigator)navigator.mediaSession.playbackSt
 aud.ontimeupdate=()=>{
  const{t,pos,dur}=now();if(!t)return;
  if(t.item!==cur)show(t.item);
+ count(t.item);
  $('t').textContent=fmt(pos);$('d').textContent=fmt(dur);$('seek').value=pos/dur*100||0;
  try{if(dur)navigator.mediaSession?.setPositionState({duration:dur,position:Math.min(pos,dur),playbackRate:1})}catch{}
  sync();
@@ -236,25 +243,45 @@ $('menu').onclose=async()=>{const a=$('menu').returnValue;if(!a)return;
  if(cur.audio||cur.video)await req(store('readwrite').put(cur));
  else{await req(store('readwrite').delete(cur.id));items=items.filter(i=>i!==cur)}
  render()};
-// volume booster: il grafo audio si crea solo se si supera il 100%
-let actx,gain,level=100;
-function setVolume(v){
- if(v>100&&!actx){
-  actx=new AudioContext();gain=actx.createGain();
-  const lim=actx.createDynamicsCompressor();lim.threshold.value=-3;lim.ratio.value=12;
-  actx.createMediaElementSource(aud).connect(gain).connect(lim).connect(actx.destination);
- }
- level=v;aud.volume=Math.min(v,100)/100;if(gain)gain.gain.value=Math.max(v,100)/100;
- actx?.resume();drawBoost();
+// statistiche: secondi ascoltati per giorno, sezione, brano e playlist
+let st={},last=0,saved=0,statCat='';try{st=JSON.parse(localStorage.getItem('st'))||{}}catch{}
+const dk=d=>`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+const saveStats=()=>{try{localStorage.setItem('st',JSON.stringify(st))}catch{}};
+function count(i){
+ const d=aud.currentTime-last;last=aud.currentTime;if(aud.paused||aud.seeking||d<=0||d>2)return;
+ const day=st[dk(new Date())]??={};
+ for(const c of [playSec,playPl&&'playlist']){if(!c)continue;
+  const o=day[c]??={t:0,i:{},p:{}};o.t+=d;o.i[i.id]=(o.i[i.id]||0)+d;if(playPl)o.p[playPl]=(o.p[playPl]||0)+d}
+ if(Date.now()-saved>5000){saved=Date.now();saveStats()}
 }
-function drawBoost(){
- $('pct').textContent=level+'%';$('led').style.strokeDasharray=level/2+' 100';$('led').style.display=level?'':'none';
- [...$('levels').children].forEach(b=>b.classList.toggle('on',+b.dataset.v===level));
+aud.addEventListener('pause',saveStats);document.addEventListener('visibilitychange',saveStats);
+const tm=s=>s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min';
+const secs=d=>st[dk(d)]?.[statCat]?.t||0, ago=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d};
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const bars=rows=>{const m=Math.max(1,...rows.map(r=>r[1]));return rows.map(([n,v])=>`<div class="bar"><span>${n}</span><i style="width:${v/m*45}%"></i>${tm(v)}</div>`).join('')};
+function top(k,names){
+ const t={};for(const d of Object.values(st))for(const[id,v]of Object.entries(d[statCat]?.[k]||{}))t[id]=(t[id]||0)+v;
+ const best=Object.entries(t).filter(([id])=>names(id)).sort((a,b)=>b[1]-a[1])[0];
+ return best?[names(best[0]),tm(best[1])]:['Ancora nessun dato',''];
 }
-for(const v of [0,30,60,100,125,150,175,200]){
- const b=btn(v===0?'Muto':v===200?'Max':v+'%',()=>setVolume(v));b.type='button';b.dataset.v=v;$('levels').append(b);
+function card(html,tag='div'){const e=document.createElement(tag);e.className='card';e.innerHTML=html;$('list').append(e);return e}
+function fav(title,[name,time]){const e=card('<small></small><h3></h3><small></small>');const[a,n,c]=e.children;a.textContent=title;n.textContent=name;c.textContent=time}
+function stats(){
+ if(!statCat){for(const[c,n]of[['audio','Audio'],['video','Video'],['playlist','Playlist']])$('list').append(btn(n,()=>{statCat=c;render()},'big'));return}
+ $('head').textContent={audio:'Audio',video:'Video',playlist:'Playlist'}[statCat];
+ $('list').append(btn('‹ Statistiche',()=>{statCat='';render()}));
+ // blocchi fissi di 3 giorni, l'ultimo è quello in corso
+ const now3=new Date(), num=Math.floor(Date.UTC(now3.getFullYear(),now3.getMonth(),now3.getDate())/864e5), off=num%3;
+ const blocks=[5,4,3,2,1,0].map(b=>{const start=off+b*3,days=[0,1,2].map(k=>ago(start-k));const f=days[0];return[`${f.getDate()}/${f.getMonth()+1}`,sum(days.map(secs))]});
+ const p=blocks[4][1],c=blocks[5][1];
+ card(`<b>Ogni 3 giorni</b><p>${p?`Blocco in corso: ${c>=p?'+':''}${Math.round((c-p)/p*100)}% sul precedente`:'Il confronto appare dopo i primi 3 giorni'}</p>${bars(blocks)}`);
+ fav('Brano più ascoltato',top('i',id=>items.find(i=>i.id==id)?.title));
+ fav('Playlist più ascoltata',top('p',id=>pls.find(x=>x.id===id)?.name));
+ card(`<b>Oggi: ${tm(secs(new Date()))}</b>`);
+ const monday=(new Date().getDay()+6)%7;
+ const week=['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'].map((n,k)=>[n,secs(ago(monday-k))]);
+ card(`<summary><b>Settimana: ${tm(sum(week.map(r=>r[1])))}</b></summary>${bars(week)}`,'details');
+ const month=[0,0,0,0];for(let g=1;g<=now3.getDate();g++)month[Math.min(3,Math.floor((g-1)/7))]+=secs(new Date(now3.getFullYear(),now3.getMonth(),g,12));
+ card(`<summary><b>Mese: ${tm(sum(month))}</b></summary>${bars(month.map((v,k)=>[`Settimana ${k+1}`,v]))}<small>La settimana 4 va dal giorno 22 a fine mese.</small>`,'details');
 }
-$('vb').onclick=()=>{drawBoost();$('boost').showModal()};
-aud.addEventListener('play',()=>actx?.resume());
-document.addEventListener('visibilitychange',()=>{if(!aud.paused)actx?.resume()});
 init();
