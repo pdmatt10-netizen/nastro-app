@@ -236,4 +236,25 @@ $('menu').onclose=async()=>{const a=$('menu').returnValue;if(!a)return;
  if(cur.audio||cur.video)await req(store('readwrite').put(cur));
  else{await req(store('readwrite').delete(cur.id));items=items.filter(i=>i!==cur)}
  render()};
+// volume booster: il grafo audio si crea solo se si supera il 100%
+let actx,gain,level=100;
+function setVolume(v){
+ if(v>100&&!actx){
+  actx=new AudioContext();gain=actx.createGain();
+  const lim=actx.createDynamicsCompressor();lim.threshold.value=-3;lim.ratio.value=12;
+  actx.createMediaElementSource(aud).connect(gain).connect(lim).connect(actx.destination);
+ }
+ level=v;aud.volume=Math.min(v,100)/100;if(gain)gain.gain.value=Math.max(v,100)/100;
+ actx?.resume();drawBoost();
+}
+function drawBoost(){
+ $('pct').textContent=level+'%';$('led').style.strokeDasharray=level/2+' 100';$('led').style.display=level?'':'none';
+ [...$('levels').children].forEach(b=>b.classList.toggle('on',+b.dataset.v===level));
+}
+for(const v of [0,30,60,100,125,150,175,200]){
+ const b=btn(v===0?'Muto':v===200?'Max':v+'%',()=>setVolume(v));b.type='button';b.dataset.v=v;$('levels').append(b);
+}
+$('vb').onclick=()=>{drawBoost();$('boost').showModal()};
+aud.addEventListener('play',()=>actx?.resume());
+document.addEventListener('visibilitychange',()=>{if(!aud.paused)actx?.resume()});
 init();

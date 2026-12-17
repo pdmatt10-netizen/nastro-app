@@ -22,10 +22,12 @@ dialog input{width:100%;font-size:16px;padding:12px;border-radius:8px;border:0}
 .chips{display:flex;gap:8px;overflow-x:auto;margin:12px 0}.chips button{white-space:nowrap;background:#352a57;border-radius:22px;padding:0 16px}.chips .on{background:#ffb84d;color:#1b1430}
 .line{display:flex;align-items:center}.row{flex:1;user-select:none;-webkit-user-select:none}.row img{pointer-events:none}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}.grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}#view img{width:100%;max-height:65vh;object-fit:contain}
+.pri{padding:0 14px;margin-right:6px}#vb{width:48px;height:48px;border-radius:50%;border:2px solid #ffb84d;font-weight:800;vertical-align:middle}
+#boost{text-align:center}#boost svg{width:220px;max-width:100%}#levels{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#boost #levels button{margin:0;border-radius:50%;aspect-ratio:1;width:100%;padding:0}#boost #levels .on{background:#ffb84d;color:#1b1430}
 </style></head><body>
 <nav><button data-s="audio" class="on">Audio</button><button data-s="video">Video</button><button data-s="playlist">Playlist</button><button data-s="foto">Foto</button></nav>
 <h1 id="head">Audio</h1>
-<button class="pri" id="add">Carica contenuti</button><button class="pri" id="link">Inserisci link</button><input type="file" id="pics" accept="image/*" multiple hidden><input type="file" id="file" accept="video/*,audio/*,image/*" hidden>
+<button class="pri" id="add">Carica contenuti</button><button class="pri" id="link">Inserisci link</button><button id="vb" aria-label="Volume booster">VB</button><input type="file" id="pics" accept="image/*" multiple hidden><input type="file" id="file" accept="video/*,audio/*,image/*" hidden>
 <div id="list"></div>
 
 <section id="player" hidden>
@@ -39,4 +41,9 @@ dialog input{width:100%;font-size:16px;padding:12px;border-radius:8px;border:0}
 <button value="video">Carica solo su Video</button><button value="audio">Carica solo su Audio</button><button value="both">Carica su Audio e Video</button><button value="">Annulla</button></form></dialog>
 <dialog id="menu"><form method="dialog"><button value="copy" id="copy"></button><button value="del" id="del"></button><button type="button" id="chg">Cambia copertina</button><button value="ren">Cambia titolo</button><button value="">Annulla</button></form></dialog>
 <dialog id="pick"></dialog><dialog id="view"></dialog><input type="file" id="img" accept="image/*" hidden>
+<dialog id="boost"><svg viewBox="0 0 200 175" aria-hidden="true"><defs><linearGradient id="g"><stop stop-color="#0ff"/><stop offset=".5" stop-color="#ffd400"/><stop offset="1" stop-color="#f22"/></linearGradient></defs>
+<path id="track" d="M43.4 156.6A80 80 0 1 1 156.6 156.6" fill="none" stroke="#111" stroke-width="12" stroke-linecap="round"/>
+<path id="led" d="M43.4 156.6A80 80 0 1 1 156.6 156.6" fill="none" stroke="url(#g)" stroke-width="12" stroke-linecap="round" pathLength="100"/>
+<circle cx="100" cy="100" r="64" fill="#3a3550"/><text id="pct" x="100" y="110" text-anchor="middle" fill="#fff" font-size="30" font-weight="700">100%</text></svg>
+<div id="levels"></div><form method="dialog"><button>Chiudi</button></form></dialog>
 <script src="app.js"></script></body></html>
