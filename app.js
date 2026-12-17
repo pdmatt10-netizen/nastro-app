@@ -259,7 +259,7 @@ const tm=s=>s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/
 const secs=d=>st[dk(d)]?.[statCat]?.t||0, ago=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-n);return d};
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const bars=rows=>{const m=Math.max(1,...rows.map(r=>r[1]));return rows.map(([n,v])=>`<div class="bar"><span>${n}</span><i style="width:${v/m*45}%"></i>${tm(v)}</div>`).join('')};
-function top(k,names){
+function best1(k,names){
  const t={};for(const d of Object.values(st))for(const[id,v]of Object.entries(d[statCat]?.[k]||{}))t[id]=(t[id]||0)+v;
  const best=Object.entries(t).filter(([id])=>names(id)).sort((a,b)=>b[1]-a[1])[0];
  return best?[names(best[0]),tm(best[1])]:['Ancora nessun dato',''];
@@ -275,8 +275,8 @@ function stats(){
  const blocks=[5,4,3,2,1,0].map(b=>{const start=off+b*3,days=[0,1,2].map(k=>ago(start-k));const f=days[0];return[`${f.getDate()}/${f.getMonth()+1}`,sum(days.map(secs))]});
  const p=blocks[4][1],c=blocks[5][1];
  card(`<b>Ogni 3 giorni</b><p>${p?`Blocco in corso: ${c>=p?'+':''}${Math.round((c-p)/p*100)}% sul precedente`:'Il confronto appare dopo i primi 3 giorni'}</p>${bars(blocks)}`);
- fav('Brano più ascoltato',top('i',id=>items.find(i=>i.id==id)?.title));
- fav('Playlist più ascoltata',top('p',id=>pls.find(x=>x.id===id)?.name));
+ fav('Brano più ascoltato',best1('i',id=>items.find(i=>i.id==id)?.title));
+ fav('Playlist più ascoltata',best1('p',id=>pls.find(x=>x.id===id)?.name));
  card(`<b>Oggi: ${tm(secs(new Date()))}</b>`);
  const monday=(new Date().getDay()+6)%7;
  const week=['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'].map((n,k)=>[n,secs(ago(monday-k))]);
