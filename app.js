@@ -74,6 +74,7 @@ function render(){
  if(!l.length)empty('Ancora niente qui.');
 }
 function photos(){
+ $('list').append(btn('Carica foto',()=>$('pics').click(),'pri'));
  const g=document.createElement('div');g.className='grid';
  for(const i of items.filter(i=>i.photo)){
   const u=URL.createObjectURL(i.file),m=new Image();thumbs.push(u);m.src=u;m.alt=i.title;
@@ -135,6 +136,19 @@ function cover(file){return new Promise(ok=>{
  v.onerror=()=>done('');v.src=u;v.load();
 })}
 $('add').onclick=()=>$('file').click();
+$('pics').onchange=async e=>{const l=[...e.target.files];e.target.value='';for(const f of l)await addPhoto(f)};
+$('link').onclick=async()=>{
+ const t=prompt('Incolla il link diretto a un file video, audio o foto')?.trim();if(!t)return;
+ let u;try{u=new URL(t)}catch{return alert('Il link non è valido.')}
+ if(/(^|\.)(youtube\.com|youtu\.be)$/.test(u.hostname))return alert('Da YouTube non si può scaricare.');
+ $('link').disabled=true;$('link').textContent='Scarico…';
+ try{
+  const r=await fetch(u),b=await r.blob();
+  if(!r.ok||!/^(video|audio|image)\//.test(b.type))alert('Questo link porta a una pagina, non a un file. Serve il link diretto (per esempio che finisce con .mp4 o .mp3).');
+  else ask(new File([b],decodeURIComponent(u.pathname.split('/').pop()||'file'),{type:b.type}));
+ }catch{alert('Il sito non permette di scaricare il file da un’altra app. Scaricalo dal browser e poi usa “Carica contenuti”.')}
+ $('link').disabled=false;$('link').textContent='Inserisci link';
+};
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)ask(f)};
 $('imp').onclose=async()=>{const c=$('imp').returnValue;if(!c)return;
  const title=$('title').value.trim()||'Senza titolo',file=pending;busy('Carico…');
