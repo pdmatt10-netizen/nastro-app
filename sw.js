@@ -1,5 +1,5 @@
 const F=['./','index.html','app.js','manifest.json','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open('n5').then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open('n6').then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 self.addEventListener('fetch',e=>{
  if(e.request.method==='POST'&&new URL(e.request.url).pathname.endsWith('/share'))

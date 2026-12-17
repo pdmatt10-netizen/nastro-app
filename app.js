@@ -23,14 +23,14 @@ async function extract(file){
   return new Blob([v],{type:'audio/wav'});
  }catch{return null}
 }
-const busy=t=>{$('add').disabled=!!t;$('add').textContent=t||'Carica un file'};
+const busy=t=>{$('add').disabled=!!t;$('add').textContent=t||'Carica contenuti'};
 
 async function init(){
  const o=indexedDB.open('nastro',1);o.onupgradeneeded=()=>o.result.createObjectStore('m',{keyPath:'id'});
  db=await req(o);items=await req(store().getAll());render();
  navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
  // converte i video caricati in precedenza
- for(const i of items){
+ for(const i of items.filter(x=>!x.photo)){
   if(i.snd&&new Uint8Array(await i.snd.slice(22,23).arrayBuffer())[0]===2)continue;
   busy('Preparo: '+i.title.slice(0,18)+'…');
   i.snd=await extract(i.file);
@@ -40,26 +40,60 @@ async function init(){
  await shared();
 }
 function btn(text,fn,cls=''){const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;return b}
+let plMode='audio',coverFor=null,thumbs=[];
+function row(img,text,fn,hold){const b=btn('',fn,'row'),m=new Image();m.src=img||'icon-192.png';m.alt='';b.append(m,text);
+ b.oncontextmenu=e=>{e.preventDefault();hold?.()};return b}
+const empty=t=>$('list').insertAdjacentHTML('beforeend','<p>'+t+'</p>');
+const delPl=id=>{if(confirm('Eliminare la playlist? I brani restano.')){pls=pls.filter(p=>p.id!==id);view='';savePls();render()}};
 function render(){
  if(!pls.some(p=>p.id===view))view='';
- $('head').textContent=label(section);$('list').innerHTML='';
+ $('head').textContent={audio:'Audio',video:'Video',playlist:'Playlist',foto:'Foto'}[section];
+ $('list').innerHTML='';thumbs.forEach(URL.revokeObjectURL);thumbs=[];
+ if(section==='foto')return photos();
+ if(section==='playlist'&&!view){
+  for(const p of pls){const all=p.ids.map(id=>items.find(i=>i.id===id)).filter(i=>i&&(i.audio||i.video));
+   $('list').append(row(all[0]?.cover,`${p.name} · ${all.length}`,()=>{view=p.id;render()},()=>sheet([['Elimina playlist',()=>delPl(p.id)]])))}
+  if(!pls.length)empty('Nessuna playlist. Tieni premuto un brano per crearne una.');
+  return;
+ }
+ const inPl=section==='playlist', sec=inPl?plMode:section;
  const bar=document.createElement('div');bar.className='chips';
- bar.append(btn('Tutti',()=>{view='';render()},view?'':'on'),...pls.map(p=>btn(p.name,()=>{view=p.id;render()},view===p.id?'on':'')),
-  btn(reorder?'✓ Fine':'↕ Riordina',()=>{reorder=!reorder;render()}));
- if(view)bar.append(btn('🗑 Elimina playlist',()=>{if(confirm('Eliminare la playlist? I brani restano.')){pls=pls.filter(p=>p.id!==view);savePls();render()}}));
+ if(inPl)bar.append(btn('‹ Tutte',()=>{view='';render()}),...['audio','video'].map(m=>btn(label(m),()=>{plMode=m;render()},plMode===m?'on':'')));
+ else bar.append(btn('Tutti',()=>{view='';render()},view?'':'on'),...pls.map(p=>btn(p.name,()=>{view=p.id;render()},view===p.id?'on':'')));
+ bar.append(btn(reorder?'✓ Fine':'↕ Riordina',()=>{reorder=!reorder;render()}));
+ if(view)bar.append(btn('🗑 Elimina playlist',()=>delPl(view)));
  $('list').append(bar);
- const l=list(section,view);
+ if(inPl)$('head').textContent=pls.find(p=>p.id===view).name;
+ const l=list(sec,view);
  l.forEach((i,k)=>{
   const w=document.createElement('div');w.className='line';
-  const b=btn('',()=>{playPl=view;play(i,section)},'row');
-  const img=new Image();img.src=i.cover||'icon-192.png';img.alt='';b.append(img,i.title);
-  b.oncontextmenu=e=>{e.preventDefault();options(i)};
-  w.append(b);
+  w.append(row(i.cover,i.title,()=>{playPl=view;play(i,sec)},()=>options(i)));
   if(reorder)w.append(btn('↑',()=>move(l,k,-1)),btn('↓',()=>move(l,k,1)));
   $('list').append(w);
  });
- if(!l.length)$('list').insertAdjacentHTML('beforeend','<p>Ancora niente qui.</p>');
+ if(!l.length)empty('Ancora niente qui.');
 }
+function photos(){
+ const g=document.createElement('div');g.className='grid';
+ for(const i of items.filter(i=>i.photo)){
+  const u=URL.createObjectURL(i.file),m=new Image();thumbs.push(u);m.src=u;m.alt=i.title;
+  m.onclick=()=>{const d=$('view');d.innerHTML='';const big=new Image();big.src=u;
+   d.append(big,btn('Chiudi',()=>d.close()),btn('Elimina',async()=>{if(!confirm('Eliminare la foto?'))return;
+    await req(store('readwrite').delete(i.id));items=items.filter(x=>x!==i);d.close();render()}));d.showModal()};
+  g.append(m);
+ }
+ $('list').append(g);
+ if(!g.children.length)empty('Nessuna foto. Caricala o inviala a Nastro con Condividi.');
+}
+async function square(f){
+ const m=await createImageBitmap(f),d=Math.min(m.width,m.height),c=document.createElement('canvas');c.width=c.height=512;
+ c.getContext('2d').drawImage(m,(m.width-d)/2,(m.height-d)/2,d,d,0,0,512,512);return c.toDataURL('image/jpeg',.85);
+}
+function pickCover(i){coverFor=i;$('img').click()}
+$('img').onchange=async e=>{const f=e.target.files[0],i=coverFor;e.target.value='';if(!f||!i)return;
+ try{i.cover=await square(f)}catch{return alert('Immagine non leggibile.')}
+ await req(store('readwrite').put(i));if(cur===i){$('cover').src=i.cover;meta()}render()};
+$('chg').onclick=()=>{$('menu').close();pickCover(cur)};
 async function move(l,k,n){
  const x=l[k],y=l[k+n];if(!y)return;
  const pl=pls.find(p=>p.id===view);
@@ -74,7 +108,7 @@ function sheet(choices){
 }
 function addTo(p,i){if(!p.ids.includes(i.id))p.ids.push(i.id);savePls();render()}
 function options(i){
- const c=[['Aggiungi a nuova playlist',()=>{const n=prompt('Titolo della playlist')?.trim();if(!n)return;const p={id:'p'+Date.now(),name:n,ids:[]};pls.push(p);addTo(p,i)}]];
+ const c=[['Cambia copertina',()=>pickCover(i)],['Aggiungi a nuova playlist',()=>{const n=prompt('Titolo della playlist')?.trim();if(!n)return;const p={id:'p'+Date.now(),name:n,ids:[]};pls.push(p);addTo(p,i)}]];
  if(pls.length)c.push(['Aggiungi a playlist già esistente',()=>sheet(pls.map(p=>[p.name,()=>addTo(p,i)]))]);
  if(view)c.push(['Rimuovi da questa playlist',()=>{const p=pls.find(x=>x.id===view);p.ids=p.ids.filter(x=>x!==i.id);savePls();render()}]);
  sheet(c);
@@ -85,7 +119,12 @@ async function shared(){
  const blob=await r.blob(),name=decodeURIComponent(r.headers.get('x-name')||'file');await c.delete('shared');
  ask(new File([blob],name,{type:blob.type}));
 }
-function ask(f){pending=f;$('title').value=f.name.replace(/\.[^.]+$/,'');$('imp').returnValue='';$('imp').showModal()}
+async function addPhoto(f){
+ const i={id:Date.now(),title:f.name,file:f,photo:true,audio:false,video:false};
+ try{await req(store('readwrite').put(i))}catch{return alert('Spazio insufficiente sul telefono.')}
+ items.push(i);section='foto';view='';tabs();
+}
+function ask(f){if(f.type.startsWith('image'))return addPhoto(f);pending=f;$('title').value=f.name.replace(/\.[^.]+$/,'');$('imp').returnValue='';$('imp').showModal()}
 function cover(file){return new Promise(ok=>{
  const v=document.createElement('video'),u=URL.createObjectURL(file);
  const done=c=>{clearTimeout(to);URL.revokeObjectURL(u);ok(c)},to=setTimeout(()=>done(''),6000);
@@ -106,7 +145,7 @@ $('imp').onclose=async()=>{const c=$('imp').returnValue;if(!c)return;
  if(!i.snd)alert('Non sono riuscito a estrarre l’audio: questo file potrebbe fermarsi quando esci dall’app.');
  items.push(i);section=c==='both'?section:c;tabs()};
 function tabs(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===section));render()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{section=b.dataset.s;tabs()});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{section=b.dataset.s;view='';reorder=false;tabs()});
 
 let tracks=[],qkey='',shown='';
 function play(i,s){
