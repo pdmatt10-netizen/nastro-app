@@ -6,8 +6,11 @@ const other=s=>s==='audio'?'video':'audio', label=s=>s==='audio'?'Audio':'Video'
 let view='',playPl='',reorder=false;
 let pls=[];try{pls=JSON.parse(localStorage.getItem('pl'))||[]}catch{}
 const savePls=()=>localStorage.setItem('pl',JSON.stringify(pls));
+// una playlist è solo audio o solo video; i suoi brani restano anche se tolti dalla sezione
 const list=(s,p=playPl)=>{const pl=pls.find(x=>x.id===p);
- return (pl?pl.ids.map(id=>items.find(i=>i.id===id)).filter(Boolean):[...items].sort((a,b)=>(a.pos??a.id)-(b.pos??b.id))).filter(i=>i[s])};
+ if(pl)return pl.kind===s?pl.ids.map(id=>items.find(i=>i.id===id)).filter(i=>i&&!i.photo):[];
+ return [...items].sort((a,b)=>(a.pos??a.id)-(b.pos??b.id)).filter(i=>i[s])};
+const inPlaylist=(i,k)=>pls.some(p=>p.kind===k&&p.ids.includes(i.id));
 vid.muted=true; // il suono viene sempre da "aud", il video è solo immagine
 
 // Estrae la sola traccia audio dal video e la salva come file WAV
@@ -27,7 +30,10 @@ const busy=t=>{$('add').disabled=!!t;$('add').textContent=t||'Carica contenuti'}
 
 async function init(){
  const o=indexedDB.open('nastro',1);o.onupgradeneeded=()=>o.result.createObjectStore('m',{keyPath:'id'});
- db=await req(o);items=await req(store().getAll());render();
+ db=await req(o);items=await req(store().getAll());
+ let mig=false;for(const p of pls)if(!p.kind){p.kind=p.ids.some(id=>items.find(i=>i.id===id)?.audio)?'audio':'video';mig=true}
+ if(mig)savePls();
+ render();
  navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
  // converte i video caricati in precedenza
  for(const i of items.filter(x=>!x.photo)){
@@ -40,11 +46,16 @@ async function init(){
  await shared();
 }
 function btn(text,fn,cls=''){const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;return b}
-let plMode='audio',coverFor=null,thumbs=[];
+let plMode='',coverFor=null,thumbs=[];
 function row(img,text,fn,hold){const b=btn('',fn,'row'),m=new Image();m.src=img||'icon-192.png';m.alt='';b.append(m,text);
  b.oncontextmenu=e=>{e.preventDefault();hold?.()};return b}
 const empty=t=>$('list').insertAdjacentHTML('beforeend','<p>'+t+'</p>');
-const delPl=id=>{if(confirm('Eliminare la playlist? I brani restano.')){pls=pls.filter(p=>p.id!==id);view='';savePls();render()}};
+// elimina dal telefono i brani rimasti solo in una playlist che non esiste più
+async function cleanup(){
+ for(const i of items.filter(i=>!i.photo&&!i.audio&&!i.video&&!pls.some(p=>p.ids.includes(i.id))))await req(store('readwrite').delete(i.id));
+ items=items.filter(i=>i.photo||i.audio||i.video||pls.some(p=>p.ids.includes(i.id)));
+}
+const delPl=async id=>{if(confirm('Eliminare la playlist? I brani presenti in Audio o Video restano.')){pls=pls.filter(p=>p.id!==id);view='';savePls();await cleanup();render()}};
 function render(){
  if(!pls.some(p=>p.id===view))view='';
  $('head').textContent={audio:'Audio',video:'Video',playlist:'Playlist',foto:'Foto',stats:'Statistiche'}[section];
@@ -53,15 +64,19 @@ function render(){
  if(section==='foto')return photos();
  if(section==='stats')return stats();
  if(section==='playlist'&&!view){
-  for(const p of pls){const all=p.ids.map(id=>items.find(i=>i.id===id)).filter(i=>i&&(i.audio||i.video));
+  if(!plMode){for(const m of ['audio','video'])$('list').append(btn(label(m),()=>{plMode=m;render()},'big'));return}
+  $('head').textContent='Playlist '+label(plMode).toLowerCase();
+  $('list').append(btn('‹ Playlist',()=>{plMode='';render()}));
+  const mine=pls.filter(p=>p.kind===plMode);
+  for(const p of mine){const all=list(plMode,p.id);
    $('list').append(row(all[0]?.cover,`${p.name} · ${all.length}`,()=>{view=p.id;render()},()=>sheet([['Elimina playlist',()=>delPl(p.id)]])))}
-  if(!pls.length)empty('Nessuna playlist. Tieni premuto un brano per crearne una.');
+  if(!mine.length)empty('Nessuna playlist. Tieni premuto un brano per crearne una.');
   return;
  }
  const inPl=section==='playlist', sec=inPl?plMode:section;
  const bar=document.createElement('div');bar.className='chips';
- if(inPl)bar.append(btn('‹ Tutte',()=>{view='';render()}),...['audio','video'].map(m=>btn(label(m),()=>{plMode=m;render()},plMode===m?'on':'')));
- else bar.append(btn('Tutti',()=>{view='';render()},view?'':'on'),...pls.map(p=>btn(p.name,()=>{view=p.id;render()},view===p.id?'on':'')));
+ if(inPl)bar.append(btn('‹ Playlist '+label(plMode).toLowerCase(),()=>{view='';render()}));
+ else bar.append(btn('Tutti',()=>{view='';render()},view?'':'on'),...pls.filter(p=>p.kind===section).map(p=>btn(p.name,()=>{view=p.id;render()},view===p.id?'on':'')));
  bar.append(btn(reorder?'✓ Fine':'↕ Riordina',()=>{reorder=!reorder;render()}));
  if(view)bar.append(btn('🗑 Elimina playlist',()=>delPl(view)));
  $('list').append(bar);
@@ -111,9 +126,11 @@ function sheet(choices){
 }
 function addTo(p,i){if(!p.ids.includes(i.id))p.ids.push(i.id);savePls();render()}
 function options(i){
- const c=[['Cambia copertina',()=>pickCover(i)],['Aggiungi a nuova playlist',()=>{const n=prompt('Titolo della playlist')?.trim();if(!n)return;const p={id:'p'+Date.now(),name:n,ids:[]};pls.push(p);addTo(p,i)}]];
- if(pls.length)c.push(['Aggiungi a playlist già esistente',()=>sheet(pls.map(p=>[p.name,()=>addTo(p,i)]))]);
- if(view)c.push(['Rimuovi da questa playlist',()=>{const p=pls.find(x=>x.id===view);p.ids=p.ids.filter(x=>x!==i.id);savePls();render()}]);
+ const sec=section==='playlist'?plMode:section, mine=pls.filter(p=>p.kind===sec);
+ const c=[['Cambia copertina',()=>pickCover(i)],['Aggiungi a nuova playlist',()=>{const n=prompt('Titolo della playlist')?.trim();if(!n)return;const p={id:'p'+Date.now(),name:n,kind:sec,ids:[]};pls.push(p);addTo(p,i)}]];
+ if(mine.length)c.push(['Aggiungi a playlist già esistente',()=>sheet(mine.map(p=>[p.name,()=>addTo(p,i)]))]);
+ if(i[sec]&&inPlaylist(i,sec))c.push([`Togli da ${label(sec).toLowerCase()} ma lascia in playlist`,async()=>{i[sec]=false;await req(store('readwrite').put(i));render()}]);
+ if(view)c.push(['Rimuovi da questa playlist',()=>{const p=pls.find(x=>x.id===view);p.ids=p.ids.filter(x=>x!==i.id);savePls();cleanup().then(render)}]);
  sheet(c);
 }
 // file inviato all'app con "Condividi"
@@ -239,8 +256,8 @@ $('more').onclick=()=>{const o=other(playSec);$('copy').textContent=`Carica anch
 $('menu').onclose=async()=>{const a=$('menu').returnValue;if(!a)return;
  if(a==='copy')cur[other(playSec)]=true;
  if(a==='ren'){const t=prompt('Nuovo titolo',cur.title)?.trim();if(t){cur.title=t;$('name').textContent=t;meta()}}
- if(a==='del'){cur[playSec]=false;aud.pause();aud.removeAttribute('src');tracks=[];qkey='';$('player').hidden=true}
- if(cur.audio||cur.video)await req(store('readwrite').put(cur));
+ if(a==='del'){cur[playSec]=false;for(const p of pls)if(p.kind===playSec)p.ids=p.ids.filter(x=>x!==cur.id);savePls();aud.pause();aud.removeAttribute('src');tracks=[];qkey='';$('player').hidden=true}
+ if(cur.audio||cur.video||pls.some(p=>p.ids.includes(cur.id)))await req(store('readwrite').put(cur));
  else{await req(store('readwrite').delete(cur.id));items=items.filter(i=>i!==cur)}
  render()};
 // statistiche: secondi ascoltati per giorno, sezione, brano e playlist
